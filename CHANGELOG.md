@@ -15,6 +15,13 @@ under *Unreleased* are carried into the next release.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+### Added
+
+- **terminal:** Hide Claude Code's terminal and manage its settings ([44eb50c](https://github.com/WaifuShork/Prompty/commit/44eb50c))
+- **terminal:** Run Claude Code inside Prompty ([b24d169](https://github.com/WaifuShork/Prompty/commit/b24d169))
+
 ## [1.3.0] - 2026-11-23
 
 ### Added
@@ -79,7 +86,8 @@ The first release.
 - **MCP server** built into the app (`share_context`, `wait_for_prompt`, `get_draft`, `seed_draft`, and the `send` prompt), with one-click registration in Claude Code.
 - **Single-file release build**: one self-contained `Prompty.exe` that runs without .NET installed, made by `build.ps1`, plus a GitHub Actions workflow that builds every push and publishes tagged releases.
 
-[Unreleased]: https://github.com/WaifuShork/Prompty/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/WaifuShork/Prompty/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/WaifuShork/Prompty/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/WaifuShork/Prompty/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/WaifuShork/Prompty/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/WaifuShork/Prompty/compare/v1.0.0...v1.1.0
