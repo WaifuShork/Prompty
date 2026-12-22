@@ -30,6 +30,19 @@ public sealed class AppSettings
 
     public int McpPort { get; set; } = 47821;
 
+    // ── Claude Code in Prompty's terminal ──
+    /// <summary>Starts Claude Code in the Terminal tab: a name on PATH or a full path, optionally with arguments.</summary>
+    public string ClaudeCommand { get; set; } = "claude";
+    /// <summary>Folders Claude Code was last started in from Prompty, newest first.</summary>
+    public List<string> RecentProjects { get; set; } = [];
+
+    public void RememberProject(string dir)
+    {
+        RecentProjects.RemoveAll(d => string.Equals(d.TrimEnd('\\', '/'), dir.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase));
+        RecentProjects.Insert(0, dir);
+        if (RecentProjects.Count > 8) RecentProjects.RemoveRange(8, RecentProjects.Count - 8);
+    }
+
     // ── updates ──
     public bool CheckForUpdatesOnLaunch { get; set; } = true;
     /// <summary>"Skip this version": no launch prompt for exactly this version.</summary>

@@ -71,7 +71,7 @@ public partial class MainWindow : Window
 
         SetupEditor();
         Loaded += OnLoaded;
-        Closing += (_, _) => { SaveDraft(); _settings.Save(); _ = _mcp?.DisposeAsync(); };
+        Closing += OnClosing;
         PreviewKeyDown += OnPreviewKeyDown;
     }
 
@@ -179,6 +179,7 @@ public partial class MainWindow : Window
 
     void StartWatchingTranscripts()
     {
+        if (_watcher != null && _registryWatcher != null) return;
         FileSystemEventHandler restart = (_, _) => Dispatcher.BeginInvoke(() => { _contextTimer.Stop(); _contextTimer.Start(); });
         FileSystemWatcher? Watch(string dir, string filter, bool recursive)
         {
@@ -194,17 +195,31 @@ public partial class MainWindow : Window
             w.EnableRaisingEvents = true;
             return w;
         }
-        _watcher = Watch(ClaudeSessions.ProjectsDir, "*.jsonl", true);
+        _watcher ??= Watch(ClaudeSessions.ProjectsDir, "*.jsonl", true);
         // Running sessions (and their busy/idle status) live in a separate registry.
-        _registryWatcher = Watch(ClaudeSessions.RegistryDir, "*.json", false);
+        _registryWatcher ??= Watch(ClaudeSessions.RegistryDir, "*.json", false);
     }
 
     // ───────────────────────────── conversation context ─────────────────────────────
 
     async Task RefreshContextAsync()
     {
-        var sessions = await Task.Run(() => ClaudeSessions.ListRecent());
+        var running = _terminals.Where(t => t.IsRunning).ToList();
+        var (sessions, owners) = await Task.Run(() =>
+        {
+            var list = ClaudeSessions.ListRecent();
+            return (list, MatchTerminals(list, running));
+        });
+        foreach (var (id, t) in owners) t.SessionId = id;
+        sessions = sessions.Select(s => owners.ContainsKey(s.SessionId) ? s with { InPrompty = true } : s).ToList();
         var keepId = _vm.SelectedSession?.SessionId;
+        // A terminal just started from Prompty: select its session as soon as Claude Code registers it.
+        if (_pendingTerminal != null && owners.FirstOrDefault(o => o.Value == _pendingTerminal).Key is { } startedId)
+        {
+            keepId = startedId;
+            _pendingTerminal = null;
+            _vm.FollowLatest = false;
+        }
 
         _suppressSessionChange = true;
         _vm.Sessions.Clear();
@@ -233,6 +248,7 @@ public partial class MainWindow : Window
             ShowOutput(null, RenderedOutput.FromText(""));
             UpdateActivity(null, null);
             _ = RefreshTasksAsync();
+            UpdateTerminalView();
             return;
         }
         var (snapshot, rendered, activity) = await Task.Run(() => (ClaudeSessions.Load(session),
@@ -245,7 +261,216 @@ public partial class MainWindow : Window
         _vm.Digest = snapshot.ToDigest(_settings.ContextMaxChars);
         _vm.TurnInfo = $"{snapshot.Turns.Count} turns";
         _vm.OutputHeader = $"{session.Title}  ·  {session.Detail}";
+        UpdateTerminalView();
         ShowOutput(session.SessionId, rendered.Text.Length > 0 ? rendered : RenderedOutput.FromText("(No messages in this session yet.)\n"));
+    }
+
+    // ───────────────────────────── Claude Code in Prompty (Terminal tab) ─────────────────────────────
+
+    readonly List<EmbeddedClaude> _terminals = [];
+    /// <summary>Started from Prompty and shown, but Claude Code hasn't registered its session yet.</summary>
+    EmbeddedClaude? _pendingTerminal;
+    EmbeddedClaude? _shownTerminal;
+    Action? _terminalPrimary;
+
+    /// <summary>Session id → the terminal it runs in. Off the UI thread: may snapshot the process list.</summary>
+    static Dictionary<string, EmbeddedClaude> MatchTerminals(List<SessionInfo> sessions, List<EmbeddedClaude> running)
+    {
+        var owners = new Dictionary<string, EmbeddedClaude>();
+        if (running.Count == 0) return owners;
+        var byPid = running.ToDictionary(t => t.Pid!.Value);
+        var parents = new Lazy<Dictionary<int, int>>(ClaudeLauncher.ParentMap);
+        foreach (var s in sessions)
+            if (s.Pid is int pid && ClaudeLauncher.OwnerOf(pid, byPid.Keys, parents) is int root)
+                owners[s.SessionId] = byPid[root];
+        return owners;
+    }
+
+    /// <summary>The terminal running <paramref name="session"/>, or the one it last ran in.</summary>
+    EmbeddedClaude? TerminalFor(SessionInfo? session) => session == null ? null :
+        _terminals.Where(t => t.SessionId == session.SessionId).OrderByDescending(t => t.IsRunning).ThenByDescending(t => t.StartedAt).FirstOrDefault();
+
+    /// <summary>Shows the selected session's terminal, or explains what can be started instead.</summary>
+    void UpdateTerminalView()
+    {
+        var session = _vm.SelectedSession;
+        var show = _pendingTerminal ?? TerminalFor(session);
+        _shownTerminal = show;
+        foreach (var t in _terminals) t.View.Visibility = t == show ? Visibility.Visible : Visibility.Hidden;
+        TerminalEmpty.Visibility = show == null ? Visibility.Visible : Visibility.Collapsed;
+        SyncTerminalLayer();
+        if (show != null) return;
+
+        var cwd = session?.Cwd ?? _projectDir;
+        var hasCwd = cwd != null && Directory.Exists(cwd);
+        switch (session)
+        {
+            case { IsLive: true }:
+                TerminalEmptyTitle.Text = $"“{session.Title}” is running in another terminal";
+                TerminalEmptyText.Text = "Prompty shows the terminal only for Claude Code sessions it starts. You can still send prompts " +
+                                         "to this session and answer its questions from here, or start a new session inside Prompty.";
+                SetTerminalPrimary(hasCwd ? $"Start Claude Code in {FolderName(cwd!)}" : null, () => LaunchClaude(cwd!));
+                break;
+            case { } ended:
+                TerminalEmptyTitle.Text = $"“{ended.Title}” has ended";
+                TerminalEmptyText.Text = hasCwd
+                    ? $"Resume this conversation here. Prompty runs claude --resume in {cwd}."
+                    : "Its project folder wasn't found, so it can't be resumed here. Start Claude Code in another folder instead.";
+                SetTerminalPrimary(hasCwd ? "Resume here" : null, () => LaunchClaude(cwd!, ended.SessionId));
+                break;
+            default:
+                var recent = _settings.RecentProjects.FirstOrDefault(Directory.Exists);
+                TerminalEmptyTitle.Text = "Run Claude Code inside Prompty";
+                TerminalEmptyText.Text = "Start Claude Code here instead of in a separate terminal window. Prompty follows its conversation, " +
+                                         "types your prompts into it and answers its questions, as with any session.";
+                SetTerminalPrimary(recent != null ? $"Start Claude Code in {FolderName(recent)}" : null, () => LaunchClaude(recent!));
+                break;
+        }
+    }
+
+    void SetTerminalPrimary(string? label, Action action)
+    {
+        TerminalPrimaryButton.Visibility = label == null ? Visibility.Collapsed : Visibility.Visible;
+        TerminalPrimaryButton.Content = label;
+        _terminalPrimary = label == null ? null : action;
+    }
+
+    static string FolderName(string dir) => Path.GetFileName(dir.TrimEnd('\\', '/')) is { Length: > 0 } name ? name : dir;
+
+    void TerminalPrimary_Click(object sender, RoutedEventArgs e) => _terminalPrimary?.Invoke();
+
+    void ChooseFolder_Click(object sender, RoutedEventArgs e) => ChooseFolderAndLaunch();
+
+    void ChooseFolderAndLaunch()
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Start Claude Code in…",
+            InitialDirectory = (_vm.SelectedSession?.Cwd ?? _projectDir ?? _settings.RecentProjects.FirstOrDefault()) is { } d && Directory.Exists(d) ? d : "",
+        };
+        if (dialog.ShowDialog(this) == true) LaunchClaude(dialog.FolderName);
+    }
+
+    /// <summary>"＋ New": the selected session's project, recent folders, or any folder.</summary>
+    void NewClaude_Click(object sender, RoutedEventArgs e)
+    {
+        var dirs = new[] { _vm.SelectedSession?.Cwd ?? _projectDir }.Concat(_settings.RecentProjects)
+            .Where(d => d != null && Directory.Exists(d)).Select(d => d!)
+            .DistinctBy(d => d.TrimEnd('\\', '/').ToLowerInvariant()).Take(6).ToList();
+        if (dirs.Count == 0) { ChooseFolderAndLaunch(); return; }
+        var menu = new ContextMenu { PlacementTarget = NewClaudeButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var dir in dirs)
+        {
+            var item = new MenuItem { Header = FolderName(dir), ToolTip = dir, InputGestureText = dir.Length > 40 ? "…" + dir[^39..] : dir };
+            item.Click += (_, _) => LaunchClaude(dir);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var other = new MenuItem { Header = "Choose folder…" };
+        other.Click += (_, _) => ChooseFolderAndLaunch();
+        menu.Items.Add(other);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Starts Claude Code (or resumes <paramref name="resumeId"/>) in <paramref name="cwd"/>, in the Terminal tab.</summary>
+    async void LaunchClaude(string cwd, string? resumeId = null)
+    {
+        string commandLine;
+        try
+        {
+            if (!Directory.Exists(cwd)) throw new DirectoryNotFoundException($"The folder {cwd} doesn't exist.");
+            commandLine = ClaudeLauncher.BuildCommandLine(_settings.ClaudeCommand, resumeId == null ? [] : ["--resume", resumeId]);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException)
+        {
+            _vm.Activity = ex.Message;
+            MessageBox.Show(this, ex.Message, "Couldn't start Claude Code", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // Show the tab first: the terminal sizes its pseudo console from the space it's given when it loads.
+        CenterTabs.SelectedItem = TerminalTab;
+        await Dispatcher.InvokeAsync(SyncTerminalLayer, DispatcherPriority.Loaded);
+
+        var term = new EmbeddedClaude(commandLine, cwd, resumeId != null ? "Resuming" : "Starting");
+        term.Started += _ => { StartWatchingTranscripts(); _contextTimer.Stop(); _contextTimer.Start(); };
+        term.Exited += t =>
+        {
+            if (t == _pendingTerminal && t.SessionId == null) _vm.Activity = "Claude Code exited before its session started";
+            _ = RefreshContextAsync();
+        };
+        term.ResumeRequested += t =>
+        {
+            CloseTerminal(t);
+            LaunchClaude(t.Cwd, t.SessionId);
+        };
+        term.CloseRequested += CloseTerminal;
+        _terminals.Add(term);
+        TerminalLayer.Children.Add(term.View);
+        _pendingTerminal = term;
+        UpdateTerminalView();
+        term.Focus();
+
+        _settings.RememberProject(cwd);
+        _settings.Save();
+        _vm.Activity = $"{(resumeId != null ? "Resuming" : "Started")} Claude Code in {FolderName(cwd)}";
+    }
+
+    void CloseTerminal(EmbeddedClaude term)
+    {
+        if (term.IsRunning) return; // the button only shows once it has exited
+        term.Dispose();
+        TerminalLayer.Children.Remove(term.View);
+        _terminals.Remove(term);
+        if (_pendingTerminal == term) _pendingTerminal = null;
+        UpdateTerminalView();
+    }
+
+    /// <summary>Lays the terminals over the Terminal tab's content area; hidden while another tab shows.</summary>
+    void SyncTerminalLayer()
+    {
+        var visible = _shownTerminal != null && TerminalSlot.IsVisible;
+        if (TerminalSlot.IsVisible && TerminalSlot.ActualWidth > 0)
+        {
+            var at = TerminalSlot.TranslatePoint(new Point(0, 0), CenterGrid);
+            var margin = new Thickness(Math.Round(at.X), Math.Round(at.Y - CenterGrid.RowDefinitions[1].Offset), 0, 0);
+            if (TerminalLayer.Margin != margin) TerminalLayer.Margin = margin;
+            var (w, h) = (Math.Round(TerminalSlot.ActualWidth), Math.Round(TerminalSlot.ActualHeight));
+            if (TerminalLayer.Width != w) TerminalLayer.Width = w;
+            if (TerminalLayer.Height != h) TerminalLayer.Height = h;
+        }
+        var v = visible ? Visibility.Visible : Visibility.Hidden;
+        if (TerminalLayer.Visibility != v) TerminalLayer.Visibility = v;
+    }
+
+    void TerminalSlot_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        SyncTerminalLayer();
+        if (TerminalSlot.IsVisible) _shownTerminal?.Focus();
+    }
+
+    void TerminalSlot_LayoutUpdated(object? sender, EventArgs e) => SyncTerminalLayer();
+
+    void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        var running = _terminals.Where(t => t.IsRunning).ToList();
+        if (running.Count > 0)
+        {
+            var what = running.Count == 1 ? "A Claude Code session is" : $"{running.Count} Claude Code sessions are";
+            var busy = running.Any(t => _vm.Sessions.Any(s => s.SessionId == t.SessionId && s.IsBusy)) ? " Claude is still working." : "";
+            if (MessageBox.Show(this, $"{what} running in Prompty. Closing Prompty ends {(running.Count == 1 ? "it" : "them")}.{busy}\n\n" +
+                                      "You can resume a conversation later: select it and choose Resume here.",
+                    "Close Prompty?", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
+        SaveDraft();
+        _settings.Save();
+        _ = _mcp?.DisposeAsync();
+        // Like closing their terminal windows: each gets CTRL_CLOSE, and anything left after 2 s is killed.
+        Task.WaitAll(running.Select(t => Task.Run(() => t.Stop(TimeSpan.FromSeconds(2)))).ToArray(), TimeSpan.FromSeconds(5));
     }
 
     // ───────────────────────────── task list (shells, monitors, agents) ─────────────────────────────
@@ -618,6 +843,7 @@ public partial class MainWindow : Window
     async void SessionList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSessionChange || e.AddedItems.Count == 0) return;
+        _pendingTerminal = null;
         if (_vm.SelectedSession != _vm.Sessions.FirstOrDefault()) _vm.FollowLatest = false;
         await LoadSelectedSessionAsync();
     }
@@ -816,6 +1042,7 @@ public partial class MainWindow : Window
 
     void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (TerminalLayer.IsKeyboardFocusWithin) return; // every key goes to Claude Code
         var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         switch (e.Key)
@@ -1388,8 +1615,8 @@ public partial class MainWindow : Window
                 }
                 else await Task.Run(() => ConsoleInjector.SendPrompt(pid, text));
                 _bridge.Submit(ExpandImageTokens(text)); // keeps /mcp__prompty__send and get_draft consistent
-                _vm.Activity = $"Sent to “{target.Title}” (pid {pid}) ✓";
-                CenterTabs.SelectedItem = OutputTab;
+                _vm.Activity = target.InPrompty ? $"Sent to “{target.Title}” ✓" : $"Sent to “{target.Title}” (pid {pid}) ✓";
+                if (!(target.InPrompty && CenterTabs.SelectedItem == TerminalTab)) CenterTabs.SelectedItem = OutputTab;
                 ClearAfterSend();
                 return;
             }

@@ -104,8 +104,15 @@
                 <ColumnDefinition Width="150" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <TextBlock Text="MCP port" VerticalAlignment="Center" />
             <TextBox Grid.Column="1" x:Name="PortBox" Margin="0,4" />
+            <TextBlock Grid.Row="1" Text="Claude Code command" VerticalAlignment="Center" />
+            <TextBox Grid.Row="1" Grid.Column="1" x:Name="ClaudeCommandBox" Margin="0,4" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                     ToolTip="What the Terminal tab runs to start Claude Code: claude, a full path to claude.exe, and any arguments (e.g. claude --model opus)" />
         </Grid>
         <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedText}" Margin="0,0,0,6">
             Register Prompty with Claude Code once (user scope, works in every project):

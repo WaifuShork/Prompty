@@ -105,6 +105,8 @@
 
                 <DockPanel Grid.Row="0">
                     <Button DockPanel.Dock="Right" Content="↻" Style="{StaticResource SmallButton}" Click="RefreshContext_Click" ToolTip="Reload sessions" />
+                    <Button DockPanel.Dock="Right" x:Name="NewClaudeButton" Content="＋ New" Style="{StaticResource SmallButton}" Margin="0,0,6,0"
+                            Click="NewClaude_Click" ToolTip="Start Claude Code in Prompty's Terminal tab" />
                     <TextBlock Text="CLAUDE CODE SESSIONS" Style="{StaticResource PanelHeader}" VerticalAlignment="Center" />
                 </DockPanel>
                 <ListBox Grid.Row="1" x:Name="SessionList" Margin="0,4,0,0" ItemsSource="{Binding Sessions}" SelectedItem="{Binding SelectedSession}"
@@ -185,7 +187,7 @@
             <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrushSubtle}" />
 
             <!-- Center: Claude output (big) + docked prompt editor -->
-            <Grid Grid.Column="2">
+            <Grid Grid.Column="2" x:Name="CenterGrid">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" MinHeight="160" />
@@ -389,6 +391,22 @@
                                            HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" />
                         </Grid>
                     </TabItem>
+                    <!-- Claude Code itself, running inside Prompty. The terminals live in TerminalLayer (below), laid over this
+                         slot, so switching tabs never takes them out of the window. -->
+                    <TabItem x:Name="TerminalTab" Header="Terminal" ui:TabItemHelper.IsClosable="False">
+                        <Grid x:Name="TerminalSlot" Background="{StaticResource EditorBrush}" IsVisibleChanged="TerminalSlot_IsVisibleChanged"
+                              LayoutUpdated="TerminalSlot_LayoutUpdated">
+                            <StackPanel x:Name="TerminalEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="540" Margin="24">
+                                <TextBlock x:Name="TerminalEmptyTitle" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock x:Name="TerminalEmptyText" Foreground="{StaticResource MutedText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,14" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="TerminalPrimaryButton" Style="{StaticResource AccentButtonStyle}" Click="TerminalPrimary_Click" />
+                                    <Button Content="Choose folder…" Margin="8,0,0,0" Click="ChooseFolder_Click"
+                                            ToolTip="Start Claude Code in another folder" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </TabItem>
                     <TabItem Header="Model context" ui:TabItemHelper.IsClosable="False">
                         <Grid>
                             <Grid.RowDefinitions>
@@ -404,6 +422,10 @@
                         </Grid>
                     </TabItem>
                 </TabControl>
+
+                <!-- Claude Code terminals, positioned over TerminalSlot while the Terminal tab is showing. Each is a native
+                     window, so nothing WPF can draw on top of it; hiding (not removing) them keeps their size and state. -->
+                <Grid Grid.Row="1" x:Name="TerminalLayer" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Hidden" />
 
                 <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" Margin="0,6,0,0"
                               Background="{StaticResource BorderBrushSubtle}" ResizeDirection="Rows" />

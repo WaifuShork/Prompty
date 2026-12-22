@@ -48,7 +48,7 @@ public sealed partial class MainViewModel : ObservableObject
     public string TargetLabel => SelectedSession switch
     {
         null => "no session selected (copies to clipboard)",
-        { IsLive: true } s => $"{s.Title}  ({s.Project}, pid {s.Pid}{(s.IsBusy ? ", working — will queue" : "")})",
+        { IsLive: true } s => $"{s.Title}  ({s.Project}, {(s.InPrompty ? "in Prompty" : $"pid {s.Pid}")}{(s.IsBusy ? ", working — will queue" : "")})",
         { } s => $"{s.Title} has ended (copies to clipboard)",
     };
 

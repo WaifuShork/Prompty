@@ -28,6 +28,7 @@ public partial class SettingsWindow : Window
         CharsBox.Text = settings.ContextMaxChars.ToString();
         DelayBox.Text = settings.AutoAnalyzeDelayMs.ToString();
         PortBox.Text = settings.McpPort.ToString();
+        ClaudeCommandBox.Text = settings.ClaudeCommand;
         CommandBox.Text = settings.ClaudeAddCommand;
         VersionText.Text = $"Prompty {UpdateService.CurrentVersionText}";
         CheckOnLaunchBox.IsChecked = settings.CheckForUpdatesOnLaunch;
@@ -303,6 +304,7 @@ public partial class SettingsWindow : Window
         if (int.TryParse(DelayBox.Text, out var delay) && delay >= 500) _settings.AutoAnalyzeDelayMs = delay;
         _settings.CheckForUpdatesOnLaunch = CheckOnLaunchBox.IsChecked == true;
         if (int.TryParse(PortBox.Text, out var port) && port is > 1024 and < 65536) _settings.McpPort = port;
+        _settings.ClaudeCommand = string.IsNullOrWhiteSpace(ClaudeCommandBox.Text) ? "claude" : ClaudeCommandBox.Text.Trim();
         DialogResult = true;
     }
 

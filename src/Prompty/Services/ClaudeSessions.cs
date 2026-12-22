@@ -11,8 +11,12 @@ public sealed record SessionInfo(
 {
     public bool IsLive => Pid != null;
     public bool IsBusy => Status == "busy";
+    /// <summary>Running in one of Prompty's own terminals (rather than a separate terminal window).</summary>
+    public bool InPrompty { get; init; }
+    /// <summary>The session's working folder, from Claude Code's registry (live sessions only).</summary>
+    public string? Cwd { get; init; }
     public string Detail => IsLive
-        ? $"{Project}  ·  ● {(IsBusy ? "working" : "idle")}  ·  pid {Pid}"
+        ? $"{Project}  ·  ● {(IsBusy ? "working" : "idle")}  ·  {(InPrompty ? "in Prompty" : $"pid {Pid}")}"
         : $"{Project}  ·  {Ago(LastWrite)}  ·  ended";
 
     public override string ToString() => $"{Title}  ·  {Detail}";
@@ -100,7 +104,7 @@ public static partial class ClaudeSessions
                 Path.GetFileName(live.Cwd.TrimEnd('\\', '/')),
                 (f != null ? CachedTitle(f) : null) ?? live.Name ?? "(new session)",
                 f?.LastWriteTime ?? DateTime.Now,
-                live.Pid, live.ProcStart, live.Status));
+                live.Pid, live.ProcStart, live.Status) { Cwd = live.Cwd.Length > 0 ? live.Cwd : null });
         }
 
         var liveIds = result.Select(r => r.SessionId).ToHashSet(StringComparer.OrdinalIgnoreCase);

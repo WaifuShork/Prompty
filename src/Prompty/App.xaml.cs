@@ -14,6 +14,8 @@ public partial class App : Application
         };
         // After a self-update: wait for the previous instance to exit and remove the old exe.
         UpdateService.OnStartup(e.Args);
+        // Claude Code runs in Prompty's terminals with this environment.
+        ClaudeLauncher.PrepareEnvironment();
         base.OnStartup(e);
     }
 }

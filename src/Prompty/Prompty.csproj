@@ -18,6 +18,8 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <!-- Windows Terminal's WPF control on a ConPTY: runs Claude Code inside Prompty. -->
+    <PackageReference Include="EasyWindowsTerminalControl" Version="1.0.38" />
     <PackageReference Include="iNKORE.UI.WPF.Modern" Version="0.10.2.1" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.3.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
@@ -35,5 +37,12 @@
     <!-- Also a WPF resource, for the window title bars. -->
     <Resource Include="Resources\prompty_icon.ico" />
   </ItemGroup>
+
+  <!-- The terminal's native package ships its debug symbols, which publish would leave next to the single-file exe. -->
+  <Target Name="DropNativeTerminalSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'Microsoft.Terminal.Control.pdb'" />
+    </ItemGroup>
+  </Target>
 
 </Project>
