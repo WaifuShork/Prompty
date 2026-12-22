@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         _assistant = new PromptAssistant(_model);
 
         _vm.AutoAnalyze = _settings.AutoAnalyze;
+        _vm.ShowTerminal = _settings.ShowTerminal;
         _vm.ModelName = _settings.Model;
 
         _analyzeTimer.Interval = TimeSpan.FromMilliseconds(_settings.AutoAnalyzeDelayMs);
@@ -294,6 +295,8 @@ public partial class MainWindow : Window
     void UpdateTerminalView()
     {
         var session = _vm.SelectedSession;
+        var resumeDir = session?.Cwd ?? _projectDir;
+        _vm.CanResume = session is { IsLive: false } && resumeDir != null && Directory.Exists(resumeDir) && _pendingTerminal == null;
         var show = _pendingTerminal ?? TerminalFor(session);
         _shownTerminal = show;
         foreach (var t in _terminals) t.View.Visibility = t == show ? Visibility.Visible : Visibility.Hidden;
@@ -338,6 +341,31 @@ public partial class MainWindow : Window
     static string FolderName(string dir) => Path.GetFileName(dir.TrimEnd('\\', '/')) is { Length: > 0 } name ? name : dir;
 
     void TerminalPrimary_Click(object sender, RoutedEventArgs e) => _terminalPrimary?.Invoke();
+
+    /// <summary>"▶ Resume in Prompty" over the output of an ended conversation.</summary>
+    void ResumeSelected_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedSession is not { IsLive: false } session || (session.Cwd ?? _projectDir) is not { } cwd) return;
+        foreach (var old in _terminals.Where(t => t.SessionId == session.SessionId && !t.IsRunning).ToList()) CloseTerminal(old);
+        LaunchClaude(cwd, session.SessionId);
+    }
+
+    void ShowTerminal_Click(object sender, RoutedEventArgs e) => SetShowTerminal(_vm.ShowTerminal);
+
+    /// <summary>Shows or hides the Terminal tab. Claude Code keeps running either way.</summary>
+    void SetShowTerminal(bool show)
+    {
+        _vm.ShowTerminal = show;
+        _settings.ShowTerminal = show;
+        _settings.Save();
+        if (show)
+        {
+            CenterTabs.SelectedItem = TerminalTab;
+            return;
+        }
+        if (CenterTabs.SelectedItem == TerminalTab) CenterTabs.SelectedItem = OutputTab;
+        if (TerminalLayer.IsKeyboardFocusWithin) Editor.Focus(); // keys must not go on to a terminal nobody can see
+    }
 
     void ChooseFolder_Click(object sender, RoutedEventArgs e) => ChooseFolderAndLaunch();
 
@@ -388,15 +416,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Show the tab first: the terminal sizes its pseudo console from the space it's given when it loads.
-        CenterTabs.SelectedItem = TerminalTab;
+        // Show the pane first: the terminal sizes its pseudo console from the space it's given when it loads.
+        CenterTabs.SelectedItem = _vm.ShowTerminal ? TerminalTab : OutputTab;
         await Dispatcher.InvokeAsync(SyncTerminalLayer, DispatcherPriority.Loaded);
 
         var term = new EmbeddedClaude(commandLine, cwd, resumeId != null ? "Resuming" : "Starting");
         term.Started += _ => { StartWatchingTranscripts(); _contextTimer.Stop(); _contextTimer.Start(); };
         term.Exited += t =>
         {
-            if (t == _pendingTerminal && t.SessionId == null) _vm.Activity = "Claude Code exited before its session started";
+            if (t == _pendingTerminal && t.SessionId == null)
+                _vm.Activity = "Claude Code exited before its session started" + (_vm.ShowTerminal ? "" : ". Turn on Show terminal to see why");
             _ = RefreshContextAsync();
         };
         term.ResumeRequested += t =>
@@ -409,7 +438,7 @@ public partial class MainWindow : Window
         TerminalLayer.Children.Add(term.View);
         _pendingTerminal = term;
         UpdateTerminalView();
-        term.Focus();
+        if (_vm.ShowTerminal) term.Focus();
 
         _settings.RememberProject(cwd);
         _settings.Save();
@@ -430,12 +459,14 @@ public partial class MainWindow : Window
     void SyncTerminalLayer()
     {
         var visible = _shownTerminal != null && TerminalSlot.IsVisible;
-        if (TerminalSlot.IsVisible && TerminalSlot.ActualWidth > 0)
+        // Every tab's content fills the same area. Track whichever is showing, so a terminal that's hidden (or
+        // started while another tab shows) still gets the real size and Claude Code lays out for it.
+        if (CenterTabs.SelectedContent is FrameworkElement area && area.IsVisible && area.ActualWidth > 0)
         {
-            var at = TerminalSlot.TranslatePoint(new Point(0, 0), CenterGrid);
+            var at = area.TranslatePoint(new Point(0, 0), CenterGrid);
             var margin = new Thickness(Math.Round(at.X), Math.Round(at.Y - CenterGrid.RowDefinitions[1].Offset), 0, 0);
             if (TerminalLayer.Margin != margin) TerminalLayer.Margin = margin;
-            var (w, h) = (Math.Round(TerminalSlot.ActualWidth), Math.Round(TerminalSlot.ActualHeight));
+            var (w, h) = (Math.Round(area.ActualWidth), Math.Round(area.ActualHeight));
             if (TerminalLayer.Width != w) TerminalLayer.Width = w;
             if (TerminalLayer.Height != h) TerminalLayer.Height = h;
         }
@@ -495,29 +526,50 @@ public partial class MainWindow : Window
             _taskVms.Clear();
             _vm.Tasks.Clear();
         }
+        // A terminal just started from Prompty can ask something ("Trust this folder?") before its session exists,
+        // whichever session is selected meanwhile: its prompts take the card until it registers.
+        var starting = _pendingTerminal is { IsRunning: true, SessionId: null } t ? t : null;
+        if (starting is { Pid: int startingPid })
+        {
+            _tasksRefreshing = true;
+            string? text;
+            try { text = await Task.Run(() => ReadScreenText(startingPid, null)); }
+            finally { _tasksRefreshing = false; }
+            if (_pendingTerminal == starting)
+                ShowPrompt(startingPid, $"Starting Claude Code · {FolderName(starting.Cwd)}", text == null ? null : PromptScreen.Parse(text), inPrompty: true);
+            if (!_tasksTimer.IsEnabled) _tasksTimer.Start();
+        }
+
         if (session is not { IsLive: true })
         {
             _vm.QuestionCard = null;
             _vm.Tasks.Clear();
             _vm.HasTasks = false;
+            if (starting != null) return;
+            _vm.PromptCard = null;
             _tasksTimer.Stop();
             return;
         }
 
         _tasksRefreshing = true;
         List<ClaudeTaskView> all;
-        QuestionScreen? question;
-        // Claude Code doesn't write a pending question to the transcript; while it waits for input, read its screen.
-        var watchScreen = session.Status == "waiting" || _vm.QuestionCard != null;
+        string? screenText;
+        // Claude Code doesn't write a pending question or permission prompt to the transcript, so read its screen
+        // while it waits for input. A session in Prompty's (maybe hidden) terminal is always watched.
+        var watchScreen = session.Status == "waiting" || session.InPrompty || _vm.QuestionCard != null || _vm.PromptCard != null;
         try
         {
-            (all, question) = await Task.Run(() => (ClaudeSessions.GetTasks(session.FilePath, session.SessionId),
-                                                    watchScreen ? ReadQuestionScreen(session) : null));
+            (all, screenText) = await Task.Run(() => (ClaudeSessions.GetTasks(session.FilePath, session.SessionId),
+                                                      watchScreen ? ReadScreenText(session.Pid!.Value, session.ProcStart) : null));
         }
         catch (Exception ex) { Debug.WriteLine($"Task refresh failed: {ex}"); return; }
         finally { _tasksRefreshing = false; }
         if (_vm.SelectedSession?.SessionId != session.SessionId) return;
+        var question = screenText == null ? null : QuestionScreen.Parse(screenText);
         ShowQuestions(session, question);
+        if (starting == null)
+            ShowPrompt(session.Pid!.Value, $"{session.Title} · {session.Project}",
+                       screenText == null || question != null ? null : PromptScreen.Parse(screenText), session.InPrompty);
 
         var busy = _vm.SelectedSession?.IsBusy == true || _activityBusy;
         var turnStart = _activity?.Start ?? DateTime.MinValue;
@@ -543,7 +595,7 @@ public partial class MainWindow : Window
         _vm.HasTasks = _vm.Tasks.Count > 0;
 
         // Poll once a second while anything runs or Claude is working; transcript changes also trigger a refresh.
-        if (busy || watchScreen || _vm.QuestionCard != null || _vm.Tasks.Any(t => t.IsRunning)) { if (!_tasksTimer.IsEnabled) _tasksTimer.Start(); }
+        if (busy || watchScreen || starting != null || _vm.QuestionCard != null || _vm.PromptCard != null || _vm.Tasks.Any(t => t.IsRunning)) { if (!_tasksTimer.IsEnabled) _tasksTimer.Start(); }
         else _tasksTimer.Stop();
     }
 
@@ -551,12 +603,91 @@ public partial class MainWindow : Window
 
     readonly HashSet<string> _dismissedQuestions = [];
 
-    /// <summary>The question widget on the session's console, if it's showing one. Runs off the UI thread.</summary>
-    static QuestionScreen? ReadQuestionScreen(SessionInfo session)
+    /// <summary>
+    /// The text on a Claude Code session's console. Runs off the UI thread. <paramref name="procStart"/> guards
+    /// against a reused PID; null for a process Prompty started and is watching itself.
+    /// </summary>
+    static string? ReadScreenText(int pid, string? procStart)
     {
-        if (session is not { Pid: int pid } || !ClaudeSessions.IsSameProcess(pid, session.ProcStart)) return null;
-        try { return QuestionScreen.Parse(ConsoleInjector.ReadScreen(pid)); }
+        if (procStart != null && !ClaudeSessions.IsSameProcess(pid, procStart)) return null;
+        try { return ConsoleInjector.ReadScreen(pid); }
         catch (Exception ex) { Debug.WriteLine($"Reading Claude Code's screen failed: {ex.Message}"); return null; }
+    }
+
+    // ───────────────────────────── Claude Code's prompts (permissions, folder trust…) ─────────────────────────────
+
+    readonly HashSet<string> _dismissedPrompts = [];
+
+    void ShowPrompt(int pid, string title, PromptScreen? screen, bool inPrompty)
+    {
+        if (screen == null) { _dismissedPrompts.Clear(); _vm.PromptCard = null; return; }
+        if (_dismissedPrompts.Contains(screen.Key)) { _vm.PromptCard = null; return; }
+        if (_vm.PromptCard is { } shown && shown.Key == screen.Key && shown.Pid == pid) return;
+        var first = _vm.PromptCard == null;
+        _vm.PromptCard = new PromptCardVm(screen, pid, title, inPrompty);
+        if (first)
+        {
+            _vm.Activity = $"Claude Code is asking: {screen.Title}";
+            if (!IsActive) FlashTaskbar();
+        }
+    }
+
+    async void PromptOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.PromptCard is not { } card || sender is not FrameworkElement { DataContext: PromptOptionVm option }) return;
+        await AnswerPromptAsync(card, () => ConsoleInjector.AnswerPrompt(card.Pid, card.Screen, option.Index), $"Answered “{option.Label}”");
+    }
+
+    async void PromptCancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.PromptCard is not { } card) return;
+        await AnswerPromptAsync(card, () => ConsoleInjector.CancelPrompt(card.Pid, card.Screen), "Cancelled Claude Code's prompt");
+    }
+
+    async Task AnswerPromptAsync(PromptCardVm card, Action send, string done)
+    {
+        card.IsSending = true;
+        card.StatusIsError = false;
+        card.Status = "Answering in Claude Code…";
+        try
+        {
+            await Task.Run(send);
+            // Let Claude Code move on, then show whatever it shows next (often nothing).
+            await Task.Delay(700);
+            await RefreshTasksAsync();
+            if (_vm.PromptCard == card)
+            {
+                card.IsSending = false;
+                card.Status = "Sent, but Claude Code still shows this prompt.";
+            }
+            else _vm.Activity = done;
+        }
+        catch (Exception ex)
+        {
+            card.StatusIsError = true;
+            card.Status = ex.Message;
+            card.IsSending = false;
+        }
+    }
+
+    /// <summary>Answer in the terminal instead: show Prompty's terminal, or for another window's session just hide the card.</summary>
+    void PromptShowTerminal_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.PromptCard is not { } card) return;
+        _dismissedPrompts.Add(card.Key);
+        _vm.PromptCard = null;
+        if (card.InPrompty) SetShowTerminal(true);
+    }
+
+    async void Interrupt_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SelectedSession is not { IsLive: true, Pid: int pid } session || !ClaudeSessions.IsSameProcess(pid, session.ProcStart)) return;
+        try
+        {
+            await Task.Run(() => ConsoleInjector.Interrupt(pid));
+            _vm.Activity = "Interrupted Claude";
+        }
+        catch (Exception ex) { _vm.Activity = $"Couldn't interrupt Claude ({ex.Message})"; }
     }
 
     /// <summary>Shows the step Claude Code's question widget is on; keeps in-progress picks while the step is unchanged.</summary>
@@ -668,6 +799,7 @@ public partial class MainWindow : Window
     {
         _activity = activity;
         _activityBusy = activity != null && session is { IsLive: true, IsBusy: true };
+        _vm.CanInterrupt = _activityBusy;
         if (_spinTimer.IsEnabled != _activityBusy)
         {
             if (_activityBusy)
@@ -1905,6 +2037,9 @@ public partial class MainWindow : Window
             Debug.WriteLine($"Update check failed: {ex}");
         }
     }
+
+    void ClaudeCodeSettings_Click(object sender, RoutedEventArgs e) =>
+        new ClaudeCodeWindow(_settings, _vm.SelectedSession?.Cwd ?? _projectDir) { Owner = this }.Show();
 
     async void Settings_Click(object sender, RoutedEventArgs e)
     {

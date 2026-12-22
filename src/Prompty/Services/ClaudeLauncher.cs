@@ -27,6 +27,21 @@ public static class ClaudeLauncher
             : line;
     }
 
+    /// <summary>
+    /// The program to start for the setting's executable (its arguments are left out: they're for sessions, not for
+    /// commands like <c>claude plugin list</c>), plus any arguments that must come first: an npm install's claude.cmd
+    /// runs through cmd.exe.
+    /// </summary>
+    public static (string FileName, string[] PrefixArgs) ResolveExecutable(string command)
+    {
+        var (exe, _) = SplitCommand(string.IsNullOrWhiteSpace(command) ? "claude" : command.Trim());
+        var resolved = Resolve(exe) ?? throw new FileNotFoundException(
+            $"Couldn't find “{exe}”. Install Claude Code, or set the full path to claude.exe in ⚙ Settings → Claude Code command.");
+        return resolved.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || resolved.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)
+            ? ("cmd.exe", ["/d", "/c", resolved])
+            : (resolved, []);
+    }
+
     /// <summary>First token (quoted or not) and the rest of the command, unchanged.</summary>
     static (string Exe, string Args) SplitCommand(string command)
     {

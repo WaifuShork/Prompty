@@ -6,7 +6,8 @@
 A desktop prompt editor for Claude Code. You write your next message to Claude in a real text editor. A
 model, local or cloud, reads the live Claude conversation and your project, then suggests fills and rewrites or
 writes the whole prompt for you. **Send** types it straight into the running Claude Code session. Claude Code can run
-inside Prompty's **Terminal** tab, so you don't need a separate terminal window.
+inside Prompty, with its terminal hidden: Prompty shows the conversation and asks you about permissions itself. Prompty
+can also change Claude Code's own settings, plugins, skills and MCP servers.
 
 WPF · .NET 8 · AvalonEdit · Ollama / cloud LLMs · MCP C# SDK
 
@@ -65,9 +66,9 @@ Or click **⚙ Settings → Register now**. Restart any Claude Code sessions tha
 
 ### 4. Try it
 
-1. Open Prompty and click **＋ New** above **CLAUDE CODE SESSIONS**, then pick a project folder. Claude Code starts in
-   the **Terminal** tab and its session is selected. A Claude Code session you started in your own terminal shows up in
-   the list too.
+1. Open Prompty and click **＋ New** above **CLAUDE CODE SESSIONS**, then pick a project folder. Claude Code starts
+   inside Prompty, out of sight, and its session is selected. If it asks something first (such as *Trust this folder?*),
+   a card above the output asks you. A Claude Code session you started in your own terminal shows up in the list too.
 2. Type a short request in the **GENERATE** box ("add a dark mode toggle to settings") and press Enter.
 3. Edit the generated prompt, then press **Send to Claude** (Ctrl+Enter). It's typed into that session.
 
@@ -94,6 +95,7 @@ you own, such as `%LOCALAPPDATA%\Programs\Prompty`, rather than `Program Files`.
 | `%APPDATA%\Prompty\drafts\` | One draft per Claude session (`<sessionId>.md`, `.request.txt`) |
 | `%APPDATA%\Prompty\history\` | Every prompt you've sent |
 | `%APPDATA%\Prompty\images\` | Images you've pasted or dropped into prompts |
+| `%APPDATA%\Prompty\backups\` | A copy of `~/.claude/settings.json` from before each change Prompty saves to it |
 
 To uninstall, delete `Prompty.exe` and the `%APPDATA%\Prompty` folder, and run `claude mcp remove prompty --scope user`.
 
@@ -115,8 +117,11 @@ To uninstall, delete `Prompty.exe` and the `%APPDATA%\Prompty` folder, and run `
 | Answer Claude's clarifying questions | The **Claude is asking** card above the output: pick options or type your own, then **Answer** |
 | Send to Claude | Ctrl+Enter |
 | Start Claude Code inside Prompty | **＋ New** above the session list: the selected session's project, a recent folder, or **Choose folder…** |
-| Resume an ended conversation in Prompty | Select it, open the **Terminal** tab, **Resume here** |
-| Type into Claude Code directly | Click in the **Terminal** tab. While it has focus, every key (Ctrl+O, Ctrl+R, Esc, …) goes to Claude Code |
+| Resume an ended conversation in Prompty | Select it, then **▶ Resume in Prompty** above the output |
+| Answer a permission prompt or *Trust this folder?* | The card above the output: click a choice, or **Cancel (Esc)** |
+| Stop Claude mid-turn | **■ Interrupt** on the status line (Esc in Claude Code) |
+| See Claude Code's own terminal | **Show terminal** above the output adds a **Terminal** tab. While it has focus, every key (Ctrl+O, Ctrl+R, Esc, …) goes to Claude Code |
+| Change Claude Code's settings, plugins, skills or MCP servers | **Claude Code…** in the toolbar |
 
 Every Claude Code session has its own draft, undo history, GENERATE request and suggestion cards.
 
@@ -223,7 +228,9 @@ Major versions are never bumped automatically. Commits marked as breaking are re
 | **Analysis** | The draft is split into `## Markdown headings` or line-level `<xml_tags>`. The model returns up to 4 grounded suggestions (fill, rewrite or add), each tied to a section. Suggestions stream into editable cards; **Apply** replaces just that section's body, and Ctrl+Z undoes it. |
 | **Prompt generator** | Expands a short request into Goal / Context / Requirements / Relevant files / Constraints / Done when. It uses the conversation, the project's `CLAUDE.md`/`README.md` and a shallow file tree. The result streams into the editor as one undo step. |
 | **Claude output** | The middle pane shows the selected session laid out like the Claude Code terminal:<br>• Each tool call is a header (`● Update(file)`) plus a summary line (`⎿ Added 3 lines, removed 1 line`).<br>• Diffs (with line numbers) and full output are collapsed underneath.<br>• A status line shows what Claude is doing, for how long, and the output tokens.<br>• Above it, a task list shows the shells, monitors, agents and workflows Claude has started: running ones with a live timer, and finished ones with done / failed / stopped and the exit code. Click a row to see the command and its output, which streams live for running shells (the last ~48K characters are kept). The list is hidden when nothing is running.<br>• The transcript is read incrementally, so the view holds still. |
-| **Terminal** | Runs Claude Code inside Prompty, in Windows Terminal's own renderer on a pseudo console (ConPTY), so it looks and responds exactly as in a terminal window.<br>• **＋ New** starts `claude` in a folder; **Resume here** runs `claude --resume <id>` for an ended conversation. The command is set in **⚙ Settings → Claude Code command** (a name on PATH, a full path to `claude.exe`, and any arguments).<br>• Claude Code registers the session as usual, so Prompty matches it to its terminal by process ID: it's marked *in Prompty* in the list, and Send, the question card and the task list work as for any session.<br>• Prompty shows terminals only for sessions it started; it can't take over one already open in another window.<br>• When Claude Code exits, the terminal keeps its last screen with **Resume** and **Close terminal**. Closing Prompty asks first if sessions are running, then ends them as closing their terminal windows would. |
+| **Claude Code in Prompty** | Runs Claude Code inside Prompty on a pseudo console (ConPTY), rendered by Windows Terminal's own control, so it behaves exactly as in a terminal window. The terminal is hidden unless you turn on **Show terminal**; Claude Code runs the same either way.<br>• **＋ New** starts `claude` in a folder; **Resume in Prompty** runs `claude --resume <id>` for an ended conversation. The command is set in **⚙ Settings → Claude Code command** (a name on PATH, a full path to `claude.exe`, and any arguments).<br>• Claude Code registers the session as usual, so Prompty matches it to its terminal by process ID: it's marked *in Prompty* in the list, and Send, the question card and the task list work as for any session.<br>• Prompty shows terminals only for sessions it started; it can't take over one already open in another window.<br>• When Claude Code exits, the terminal keeps its last screen with **Resume** and **Close terminal**. Closing Prompty asks first if sessions are running, then ends them as closing their terminal windows would. |
+| **Claude Code's prompts** | Tool permission prompts, *Trust this folder?* and similar choices appear as a card above the output.<br>• Claude Code doesn't write them to the transcript, so Prompty reads them from the session's console screen (read-only), like Claude's questions.<br>• Clicking a choice moves Claude Code's cursor to it and presses Enter; **Cancel (Esc)** presses Esc. Before pressing anything, Prompty re-reads the screen to check that prompt is still showing.<br>• Sessions in Prompty are always watched. A session in another terminal window is watched while Claude Code reports that it's waiting for input.<br>• Anything the card can't show (a sign-in code, an interactive slash command menu) needs **Show terminal**. |
+| **Claude Code settings** | **Claude Code…** edits Claude Code's own configuration, the ways Claude Code documents:<br>• **General**: default model, permission mode, extended thinking, theme, auto-compact, effort per model, allow / ask / deny rules, extra folders and environment variables, in `~/.claude/settings.json`. Prompty rereads the file when saving, changes only what you changed and keeps everything else (formatting included), and backs it up first. Claude Code reloads the file, so most changes reach running sessions right away.<br>• **Plugins**: turn installed plugins on or off, uninstall them, install from your marketplaces (searchable), and add, update or remove marketplaces, through `claude plugin`. Running sessions need `/reload-plugins` to see changes.<br>• **Skills**: personal, project and plugin skills. Personal and project skills can be on, name-only, only on request (`/name`), or off (the `skillOverrides` setting); plugin skills follow their plugin. Create a skill from a template, open its `SKILL.md`, or move it to the Recycle Bin.<br>• **MCP servers**: user, local and project servers (`~/.claude.json`, `.mcp.json`); add stdio, HTTP or SSE servers and remove them through `claude mcp`. |
 | **Send to Claude** | Types the prompt into the selected *running* session's console input, as a bracketed paste for multi-line text, then presses Enter.<br>• Running sessions come from Claude Code's registry (`~/.claude/sessions/<pid>.json`).<br>• The PID is double-checked against the process start time before typing.<br>• There's no focus change and no global keystrokes.<br>• **Images:** each `[Image #N]` in the prompt is sent as a real Claude Code image attachment at that exact spot. Prompty puts the image on the clipboard and presses Claude Code's image-paste key (Alt+V), then restores your clipboard. Each image adds about 2 s to sending. Over MCP or the clipboard fallback, images become file paths that Claude opens with its Read tool.<br>• Falls back to MCP (`wait_for_prompt`, `/mcp__prompty__send`) and the clipboard. |
 | **Claude's questions** | When Claude asks you something with its question picker (AskUserQuestion), a **Claude is asking** card appears above the output. It shows the question, its options and descriptions, and an *Other* box for your own answer.<br>• Claude Code doesn't write a pending question to the transcript, so Prompty reads it from that session's console screen (read-only) while Claude Code reports it's waiting for input.<br>• **Answer** operates Claude Code's picker for you with the same keys you'd press. Before pressing anything, Prompty re-reads the screen to check that question is still showing.<br>• With several questions, the card steps through them and then shows the review for **Submit answers**. **Answer in terminal** hides the card if you'd rather answer there; answering in the terminal also clears it.<br>• The taskbar flashes when a question arrives and Prompty is in the background. |
 | **MCP server** | Runs inside the app on `127.0.0.1:47821/mcp`. |

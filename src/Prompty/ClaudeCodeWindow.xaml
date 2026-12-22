@@ -1,0 +1,360 @@
+<Window x:Class="Prompty.ClaudeCodeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        ui:WindowHelper.UseModernWindowStyle="True"
+        Icon="/Resources/prompty_icon.ico"
+        Title="Claude Code settings" Width="1020" Height="760" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource PanelBrush}">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedText}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="RulesBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="AcceptsReturn" Value="True" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinHeight" Value="84" />
+            <Setter Property="MaxHeight" Value="160" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Padding="16,8" BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="0,1,0,0">
+            <TextBlock x:Name="StatusText" Style="{StaticResource Note}" />
+        </Border>
+
+        <TabControl x:Name="Tabs" Margin="12,8,12,0" ui:TabControlHelper.IsAddTabButtonVisible="False">
+            <!-- ───────────── General: ~/.claude/settings.json ───────────── -->
+            <TabItem Header="General" ui:TabItemHelper.IsClosable="False">
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" Padding="0,10,0,10">
+                        <DockPanel LastChildFill="False">
+                            <Button DockPanel.Dock="Right" Content="Save" Width="100" Style="{StaticResource AccentButtonStyle}" Click="SaveGeneral_Click" />
+                            <Button DockPanel.Dock="Right" Content="Revert" Width="90" Margin="0,0,8,0" Click="RevertGeneral_Click" />
+                            <Button DockPanel.Dock="Left" Content="Open settings.json" Click="OpenSettingsFile_Click" />
+                        </DockPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="4,12,12,12">
+                            <TextBlock Style="{StaticResource Note}" Margin="0,0,0,14">
+                                Your user settings for every project, saved to ~/.claude/settings.json. Claude Code reloads that file
+                                while it runs, so most changes reach running sessions right away. Settings Prompty doesn't show here
+                                are kept as they are.
+                            </TextBlock>
+
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="320" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Default model" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" x:Name="ModelBox" IsEditable="True" Margin="0,4" HorizontalAlignment="Stretch" />
+                                <TextBlock Grid.Column="2" Style="{StaticResource Note}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                           Text="An alias (fable, opus, sonnet, haiku) or a full model name. Empty: Claude Code's default." />
+
+                                <TextBlock Grid.Row="1" Text="Permission mode" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="1" Grid.Column="1" x:Name="PermissionModeBox" Margin="0,4" HorizontalAlignment="Stretch"
+                                          DisplayMemberPath="Label" SelectionChanged="PermissionModeBox_SelectionChanged" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="PermissionModeNote" Style="{StaticResource Note}" Margin="12,0,0,0" VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Row="2" Text="Extended thinking" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="ThinkingBox" Margin="0,4" HorizontalAlignment="Stretch" DisplayMemberPath="Label" />
+
+                                <TextBlock Grid.Row="3" Text="Theme" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="ThemeBox" IsEditable="True" Margin="0,4" HorizontalAlignment="Stretch" />
+
+                                <CheckBox Grid.Row="4" Grid.Column="1" x:Name="AutoCompactBox" Content="Auto-compact long conversations" Margin="0,6,0,0" />
+                            </Grid>
+
+                            <TextBlock Text="EFFORT" Style="{StaticResource PanelHeader}" />
+                            <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6"
+                                       Text="How hard each model thinks by default. /effort in a session overrides it." />
+                            <ItemsControl x:Name="EffortList" Margin="0,0,0,16">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="170" />
+                                                <ColumnDefinition Width="200" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Model}" VerticalAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                            <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding Value}" HorizontalAlignment="Stretch" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="PERMISSION RULES" Style="{StaticResource PanelHeader}" />
+                            <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6">
+                                One rule per line, such as Bash(npm run test *), Read(./.env) or WebFetch(domain:example.com).
+                                Deny wins over ask, and ask over allow.
+                            </TextBlock>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Allow (no prompt)" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBox x:Name="AllowBox" Style="{StaticResource RulesBox}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Ask first" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBox x:Name="AskBox" Style="{StaticResource RulesBox}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Deny" FontSize="12" Margin="0,0,0,4" />
+                                    <TextBox x:Name="DenyBox" Style="{StaticResource RulesBox}" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="Extra folders Claude may work in (one per line)" FontSize="12" Margin="0,4,0,4" />
+                            <TextBox x:Name="DirsBox" Style="{StaticResource RulesBox}" MinHeight="52" Margin="0,0,0,16" />
+
+                            <TextBlock Text="ENVIRONMENT VARIABLES" Style="{StaticResource PanelHeader}" />
+                            <TextBlock Style="{StaticResource Note}" Margin="0,0,0,6"
+                                       Text="NAME=value, one per line. Set for every session and the commands it runs." />
+                            <TextBox x:Name="EnvBox" Style="{StaticResource RulesBox}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
+
+            <!-- ───────────── Plugins ───────────── -->
+            <TabItem Header="Plugins" ui:TabItemHelper.IsClosable="False">
+                <Grid Margin="0,10,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="↻" Style="{StaticResource SmallButton}" Click="RefreshPlugins_Click" ToolTip="Reload" />
+                            <TextBlock x:Name="InstalledHeader" Text="INSTALLED" Style="{StaticResource PanelHeader}" VerticalAlignment="Center" Margin="0" />
+                        </DockPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Note}" Margin="0,8,0,0"
+                                   Text="Running sessions pick up plugin changes after /reload-plugins, or when they restart." />
+                        <ListBox x:Name="InstalledList" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="6,4,16,4" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel IsEnabled="{Binding IsIdle}">
+                                        <Button DockPanel.Dock="Right" Content="Uninstall" Style="{StaticResource SmallButton}" Click="UninstallPlugin_Click" VerticalAlignment="Center"
+                                                Visibility="{Binding CanUninstall, Converter={StaticResource BoolToVis}}" />
+                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Enabled, Mode=OneWay}" Click="TogglePlugin_Click" VerticalAlignment="Center"
+                                                  MinWidth="0" Margin="0,0,4,0" ToolTip="On or off" AutomationProperties.Name="{Binding Name}" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource MutedText}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="FIND PLUGINS" Style="{StaticResource PanelHeader}" />
+                            <TextBox x:Name="PluginSearch" ui:ControlHelper.PlaceholderText="Search your marketplaces" TextChanged="PluginSearch_TextChanged" Margin="0,0,0,6" />
+                        </StackPanel>
+                        <ListBox Grid.Row="1" x:Name="AvailableList" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="6,4,16,4" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel IsEnabled="{Binding IsIdle}">
+                                        <Button DockPanel.Dock="Right" Content="Install" Style="{StaticResource SmallButton}" Click="InstallPlugin_Click" VerticalAlignment="Top" />
+                                        <StackPanel>
+                                            <TextBlock TextTrimming="CharacterEllipsis">
+                                                <Run Text="{Binding Plugin.Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="{Binding Meta, Mode=OneWay}" Foreground="{StaticResource MutedText}" FontSize="11.5" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Plugin.Description}" Foreground="{StaticResource MutedText}" FontSize="11.5"
+                                                       TextWrapping="Wrap" MaxHeight="32" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <StackPanel Grid.Row="2" Margin="0,10,0,0">
+                            <TextBlock Text="MARKETPLACES" Style="{StaticResource PanelHeader}" />
+                            <ItemsControl x:Name="MarketplaceList" MaxHeight="130">
+                                <ItemsControl.Template>
+                                    <ControlTemplate><ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter /></ScrollViewer></ControlTemplate>
+                                </ItemsControl.Template>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,1,16,1">
+                                            <Button DockPanel.Dock="Right" Content="Remove" Style="{StaticResource SmallButton}" Click="RemoveMarketplace_Click" />
+                                            <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12">
+                                                <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Source, Mode=OneWay}" Foreground="{StaticResource MutedText}" />
+                                            </TextBlock>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <DockPanel Margin="0,6,0,0">
+                                <Button DockPanel.Dock="Right" Content="Update all" Margin="6,0,0,0" Click="UpdateMarketplaces_Click" />
+                                <Button DockPanel.Dock="Right" Content="Add" Margin="6,0,0,0" Click="AddMarketplace_Click" />
+                                <TextBox x:Name="MarketplaceSource" ui:ControlHelper.PlaceholderText="owner/repo, a git URL or a local folder" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ───────────── Skills ───────────── -->
+            <TabItem Header="Skills" ui:TabItemHelper.IsClosable="False">
+                <DockPanel Margin="0,10,0,10">
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8">
+                            Skills you and your plugins provide. Turn a personal or project skill off, or let Claude see only its name
+                            (it loads in full when it's used). Plugin skills follow their plugin: turn it off under Plugins.
+                        </TextBlock>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="↻" Style="{StaticResource SmallButton}" Margin="6,0,0,0" Click="RefreshSkills_Click" ToolTip="Reload" />
+                            <Button DockPanel.Dock="Right" Content="Open skills folder" Margin="6,0,0,0" Click="OpenSkillsFolder_Click" />
+                            <Button DockPanel.Dock="Right" Content="＋ New skill" Margin="6,0,0,0" Click="NewSkill_Click" Style="{StaticResource AccentButtonStyle}" />
+                            <TextBox DockPanel.Dock="Left" x:Name="NewSkillName" Width="200" ui:ControlHelper.PlaceholderText="new-skill-name" />
+                            <TextBox x:Name="NewSkillDescription" Margin="6,0,0,0" ui:ControlHelper.PlaceholderText="What it does and when Claude should use it" />
+                        </DockPanel>
+                        <TextBox x:Name="SkillSearch" ui:ControlHelper.PlaceholderText="Filter skills" TextChanged="SkillSearch_TextChanged" Margin="0,0,0,6" />
+                    </StackPanel>
+                    <ListBox x:Name="SkillList" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.IsVirtualizing="True">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="6,4,16,4" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox Width="230" ItemsSource="{Binding States}" DisplayMemberPath="Label" SelectedItem="{Binding State}"
+                                                  Visibility="{Binding CanChangeState, Converter={StaticResource BoolToVis}}" Margin="0,0,6,0"
+                                                  AutomationProperties.Name="{Binding Skill.Name}" />
+                                        <Button Content="Open" Style="{StaticResource SmallButton}" Click="OpenSkill_Click" Margin="0,0,6,0" ToolTip="Open SKILL.md" />
+                                        <Button Content="Delete" Style="{StaticResource SmallButton}" Click="DeleteSkill_Click"
+                                                Visibility="{Binding CanDelete, Converter={StaticResource BoolToVis}}" ToolTip="Move this skill's folder to the Recycle Bin" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock TextTrimming="CharacterEllipsis">
+                                            <Run Text="{Binding Skill.Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="   " /><Run Text="{Binding Skill.Origin, Mode=OneWay}" Foreground="{StaticResource MutedText}" FontSize="11.5" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Skill.Description}" Foreground="{StaticResource MutedText}" FontSize="11.5"
+                                                   TextWrapping="Wrap" MaxHeight="32" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </TabItem>
+
+            <!-- ───────────── MCP servers ───────────── -->
+            <TabItem Header="MCP servers" ui:TabItemHelper.IsClosable="False">
+                <DockPanel Margin="0,10,0,10">
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                        <TextBlock Text="ADD A SERVER" Style="{StaticResource PanelHeader}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="130" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="130" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Name" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" x:Name="McpName" Margin="0,3" />
+                            <TextBlock Grid.Column="3" Text="Available in" VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="4" x:Name="McpScope" Margin="0,3" HorizontalAlignment="Stretch" DisplayMemberPath="Label" />
+
+                            <TextBlock Grid.Row="1" Text="Transport" VerticalAlignment="Center" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="McpTransport" Margin="0,3" HorizontalAlignment="Stretch"
+                                      SelectionChanged="McpTransport_SelectionChanged" />
+                            <TextBlock Grid.Row="1" Grid.Column="3" x:Name="McpTargetLabel" Text="Command" VerticalAlignment="Center" />
+                            <TextBox Grid.Row="1" Grid.Column="4" x:Name="McpTarget" Margin="0,3" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+
+                            <TextBlock Grid.Row="2" x:Name="McpExtraLabel" Text="Arguments" VerticalAlignment="Top" Margin="0,8,0,0" />
+                            <TextBox Grid.Row="2" Grid.Column="1" x:Name="McpArgs" Margin="0,3" VerticalAlignment="Top" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                                     ui:ControlHelper.PlaceholderText="-y @scope/server --flag &quot;a value&quot;" />
+                            <TextBlock Grid.Row="2" Grid.Column="3" x:Name="McpPairsLabel" Text="Environment" VerticalAlignment="Top" Margin="0,8,0,0" />
+                            <TextBox Grid.Row="2" Grid.Column="4" x:Name="McpPairs" Margin="0,3" Style="{StaticResource RulesBox}" MinHeight="56" />
+                        </Grid>
+                        <DockPanel Margin="0,8,0,0" LastChildFill="False">
+                            <Button DockPanel.Dock="Right" Content="Add server" Style="{StaticResource AccentButtonStyle}" Click="AddMcp_Click" />
+                            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Note}" VerticalAlignment="Center" MaxWidth="700"
+                                       Text="Sessions that are already running may need a restart to load server changes." />
+                        </DockPanel>
+                    </StackPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Content="↻" Style="{StaticResource SmallButton}" Click="RefreshMcp_Click" ToolTip="Reload" />
+                        <TextBlock x:Name="McpHeader" Style="{StaticResource Note}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <ListBox x:Name="McpList" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="6,4,16,4" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Remove" Style="{StaticResource SmallButton}" Click="RemoveMcp_Click" VerticalAlignment="Center" />
+                                    <StackPanel>
+                                        <TextBlock>
+                                            <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="   " /><Run Text="{Binding Scope, Mode=OneWay}" Foreground="{StaticResource MutedText}" FontSize="11.5" /><Run Text=" · " Foreground="{StaticResource MutedText}" /><Run Text="{Binding Transport, Mode=OneWay}" Foreground="{StaticResource MutedText}" FontSize="11.5" />
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Target}" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="{StaticResource MutedText}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

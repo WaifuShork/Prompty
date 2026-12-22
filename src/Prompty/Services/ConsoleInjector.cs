@@ -181,6 +181,39 @@ public static class ConsoleInjector
         return true;
     });
 
+    /// <summary>
+    /// Picks option <paramref name="index"/> in a Claude Code prompt panel (a permission prompt, "Trust this folder?"…)
+    /// with the arrow keys and Enter, as a user would. The screen is re-read first and must still show
+    /// <paramref name="expected"/>, so keys never land in the prompt box or on a different prompt.
+    /// </summary>
+    public static void AnswerPrompt(int pid, PromptScreen expected, int index) => WithConsole(pid, (input, output) =>
+    {
+        var now = PromptScreen.Parse(ReadScreen(output));
+        if (now == null || now.Key != expected.Key)
+            throw new InvalidOperationException("Claude Code is no longer showing this prompt, so nothing was sent.");
+        if (index < 0 || index >= now.Options.Count) throw new ArgumentOutOfRangeException(nameof(index));
+        MoveTo(input, now.CursorIndex, index);
+        Thread.Sleep(150);
+        Press(input, VK_RETURN, '\r');
+        return true;
+    });
+
+    /// <summary>Esc on a prompt panel (cancel / "No"), after checking it's still the one showing.</summary>
+    public static void CancelPrompt(int pid, PromptScreen expected) => WithConsole(pid, (input, output) =>
+    {
+        if (PromptScreen.Parse(ReadScreen(output))?.Key != expected.Key)
+            throw new InvalidOperationException("Claude Code is no longer showing this prompt, so nothing was sent.");
+        Press(input, VK_ESCAPE, '\x1b');
+        return true;
+    });
+
+    /// <summary>Esc in Claude Code: interrupts what Claude is doing, as in the terminal.</summary>
+    public static void Interrupt(int pid) => WithConsole(pid, (input, _) =>
+    {
+        Press(input, VK_ESCAPE, '\x1b');
+        return true;
+    });
+
     static int MoveTo(SafeFileHandle input, int from, int to)
     {
         for (var i = from; i < to; i++) Press(input, VK_DOWN, '\0');

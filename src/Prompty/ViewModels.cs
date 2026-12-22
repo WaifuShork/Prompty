@@ -16,6 +16,14 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<TaskItemVm> Tasks { get; } = [];
     /// <summary>Questions Claude asked (AskUserQuestion) in the selected session and is waiting on; null when none.</summary>
     [ObservableProperty] private QuestionCardVm? _questionCard;
+    /// <summary>A permission prompt or other choice Claude Code is waiting on; null when none.</summary>
+    [ObservableProperty] private PromptCardVm? _promptCard;
+    /// <summary>The Terminal tab is shown (Claude Code always runs; this only shows or hides its terminal).</summary>
+    [ObservableProperty] private bool _showTerminal;
+    /// <summary>The selected session can be interrupted from here (Esc), because Claude is working in it.</summary>
+    [ObservableProperty] private bool _canInterrupt;
+    /// <summary>The selected session has ended and can be resumed in Prompty.</summary>
+    [ObservableProperty] private bool _canResume;
     [ObservableProperty] private bool _hasTasks;
 
     [ObservableProperty] private SessionInfo? _selectedSession;
@@ -326,3 +334,39 @@ public sealed partial class SuggestionVm : ObservableObject
     partial void OnIsStreamingChanged(bool value) => OnPropertyChanged(nameof(CanApply));
     partial void OnErrorChanged(string? value) => OnPropertyChanged(nameof(HasError));
 }
+
+/// <summary>A Claude Code prompt panel (tool permission, folder trust…) shown as a card with one button per choice.</summary>
+public sealed partial class PromptCardVm : ObservableObject
+{
+    public PromptCardVm(PromptScreen screen, int pid, string sessionTitle, bool inPrompty)
+    {
+        Screen = screen;
+        Pid = pid;
+        SessionTitle = sessionTitle;
+        InPrompty = inPrompty;
+        Options = screen.Options.Select(o => new PromptOptionVm(o.Index, o.Label, o.HasCursor)).ToList();
+    }
+
+    public PromptScreen Screen { get; }
+    public int Pid { get; }
+    public string Key => Screen.Key;
+    public string SessionTitle { get; }
+    /// <summary>Claude Code runs in Prompty's terminal (else in a window of its own).</summary>
+    public bool InPrompty { get; }
+    public string TerminalLabel => InPrompty ? "Show terminal" : "Answer in terminal";
+    public string Title => Screen.Title;
+    public string Question => Screen.Question;
+    public bool HasQuestion => Question.Length > 0;
+    public string Detail => Screen.Detail;
+    public bool HasDetail => Detail.Trim().Length > 0;
+    public IReadOnlyList<PromptOptionVm> Options { get; }
+
+    [ObservableProperty] private bool _isSending;
+    [ObservableProperty] private string _status = "";
+    [ObservableProperty] private bool _statusIsError;
+    public bool CanAnswer => !IsSending;
+    partial void OnIsSendingChanged(bool value) => OnPropertyChanged(nameof(CanAnswer));
+}
+
+/// <param name="IsDefault">Where Claude Code's cursor is, i.e. what Enter would pick in the terminal.</param>
+public sealed record PromptOptionVm(int Index, string Label, bool IsDefault);

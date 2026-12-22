@@ -33,6 +33,8 @@ public sealed class AppSettings
     // ── Claude Code in Prompty's terminal ──
     /// <summary>Starts Claude Code in the Terminal tab: a name on PATH or a full path, optionally with arguments.</summary>
     public string ClaudeCommand { get; set; } = "claude";
+    /// <summary>Show Claude Code's terminal as a tab. Off: it runs out of sight and Prompty answers its prompts.</summary>
+    public bool ShowTerminal { get; set; }
     /// <summary>Folders Claude Code was last started in from Prompty, newest first.</summary>
     public List<string> RecentProjects { get; set; } = [];
 

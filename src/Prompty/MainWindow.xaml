@@ -78,6 +78,8 @@
                               Text="{Binding ModelName, UpdateSourceTrigger=LostFocus}"
                               SelectionChanged="ModelBox_SelectionChanged" LostFocus="ModelBox_LostFocus"
                               ToolTip="Local model used for analysis" />
+                    <Button Content="Claude Code…" Margin="6,0,0,0" Click="ClaudeCodeSettings_Click"
+                            ToolTip="Claude Code's own settings: model, permissions, plugins, skills and MCP servers" />
                     <Button Content="⚙" Margin="6,0,0,0" Click="Settings_Click" ToolTip="Settings &amp; Claude connection" />
                 </StackPanel>
             </DockPanel>
@@ -328,6 +330,75 @@
                         </ScrollViewer>
                     </DockPanel>
                 </Border>
+
+                <!-- Choices Claude Code is waiting on (tool permissions, folder trust…), read from its screen: answer them
+                     here, so its terminal can stay hidden. -->
+                <Border x:Name="PromptCard" DataContext="{Binding PromptCard}" Margin="8,8,8,0" CornerRadius="8"
+                        Background="#2A241E" BorderBrush="{StaticResource AccentText}" BorderThickness="1" Padding="14,10,14,12">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding SessionTitle}" Foreground="{StaticResource MutedText}" FontSize="12"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="320" />
+                            <TextBlock FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource AccentText}" TextWrapping="Wrap">
+                                <Run Text="!  " /><Run Text="{Binding Title, Mode=OneWay}" />
+                            </TextBlock>
+                        </DockPanel>
+                        <TextBox Text="{Binding Detail, Mode=OneWay}" Visibility="{Binding HasDetail, Converter={StaticResource BoolToVis}}"
+                                 IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="#C8CAD0" Background="#101114"
+                                 BorderThickness="0" Padding="10,6" Margin="0,0,0,8" MaxHeight="200"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                        <TextBlock Text="{Binding Question}" Visibility="{Binding HasQuestion, Converter={StaticResource BoolToVis}}"
+                                   FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <ItemsControl ItemsSource="{Binding Options}" IsEnabled="{Binding CanAnswer}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="PromptOption_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,4"
+                                            Height="Auto" Padding="11,6" AutomationProperties.Name="{Binding Label}">
+                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsDefault}" Value="True">
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <DockPanel Margin="0,6,0,0" LastChildFill="False">
+                            <Button DockPanel.Dock="Left" Content="Cancel (Esc)" Click="PromptCancel_Click" IsEnabled="{Binding CanAnswer}"
+                                    ToolTip="Press Esc in Claude Code: dismisses the prompt (for a permission, that means no)" />
+                            <Button DockPanel.Dock="Left" Content="{Binding TerminalLabel}" Margin="8,0,0,0" Click="PromptShowTerminal_Click"
+                                    ToolTip="Answer in Claude Code's own terminal instead" />
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding Status}" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12"
+                                       TextWrapping="Wrap" MaxWidth="420">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{StaticResource MutedText}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding StatusIsError}" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource Bad}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
                 </StackPanel>
 
                 <TabControl Grid.Row="1" x:Name="CenterTabs" Margin="8,6,8,0" Background="Transparent" ui:TabControlHelper.IsAddTabButtonVisible="False">
@@ -371,13 +442,23 @@
                             <!-- Like Claude Code's status line: "✻ Sketching… (12s · ↓ 1.2k tokens)" -->
                             <Border x:Name="ActivityBar" Visibility="Collapsed" Background="{StaticResource EditorBrush}"
                                     BorderBrush="#26FFFFFF" BorderThickness="0,1,0,0" Padding="16,5,16,6">
-                                <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="13" TextTrimming="CharacterEllipsis">
-                                    <Run x:Name="ActivityGlyph" /><Run x:Name="ActivityVerb" /><Run x:Name="ActivityStats" Foreground="{StaticResource MutedText}" />
-                                </TextBlock>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="■ Interrupt" Style="{StaticResource SmallButton}" Margin="10,0,0,0"
+                                            Visibility="{Binding CanInterrupt, Converter={StaticResource BoolToVis}}" Click="Interrupt_Click"
+                                            ToolTip="Stop Claude, like pressing Esc in Claude Code" />
+                                    <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                        <Run x:Name="ActivityGlyph" /><Run x:Name="ActivityVerb" /><Run x:Name="ActivityStats" Foreground="{StaticResource MutedText}" />
+                                    </TextBlock>
+                                </DockPanel>
                             </Border>
                             </StackPanel>
                             <DockPanel Margin="4,6,4,6">
                                 <CheckBox DockPanel.Dock="Right" Content="Auto-scroll" IsChecked="{Binding AutoScroll}" FontSize="12" Margin="10,0,0,0" />
+                                <CheckBox DockPanel.Dock="Right" Content="Show terminal" IsChecked="{Binding ShowTerminal}" FontSize="12" Margin="10,0,0,0"
+                                          Click="ShowTerminal_Click" ToolTip="Show Claude Code's own terminal as a tab. Hidden, Claude Code keeps running and Prompty answers its prompts." />
+                                <Button DockPanel.Dock="Right" Content="▶ Resume in Prompty" Style="{StaticResource SmallButton}" Margin="6,0,0,0"
+                                        Visibility="{Binding CanResume, Converter={StaticResource BoolToVis}}" Click="ResumeSelected_Click"
+                                        ToolTip="Continue this conversation: runs claude --resume in its project folder" />
                                 <Button DockPanel.Dock="Right" Content="Collapse all" Style="{StaticResource SmallButton}" Margin="6,0,0,0" Click="CollapseAll_Click"
                                         ToolTip="Collapse every tool output and diff" />
                                 <Button DockPanel.Dock="Right" Content="Expand all" Style="{StaticResource SmallButton}" Click="ExpandAll_Click"
@@ -393,7 +474,8 @@
                     </TabItem>
                     <!-- Claude Code itself, running inside Prompty. The terminals live in TerminalLayer (below), laid over this
                          slot, so switching tabs never takes them out of the window. -->
-                    <TabItem x:Name="TerminalTab" Header="Terminal" ui:TabItemHelper.IsClosable="False">
+                    <TabItem x:Name="TerminalTab" Header="Terminal" ui:TabItemHelper.IsClosable="False"
+                             Visibility="{Binding ShowTerminal, Converter={StaticResource BoolToVis}}">
                         <Grid x:Name="TerminalSlot" Background="{StaticResource EditorBrush}" IsVisibleChanged="TerminalSlot_IsVisibleChanged"
                               LayoutUpdated="TerminalSlot_LayoutUpdated">
                             <StackPanel x:Name="TerminalEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="540" Margin="24">
